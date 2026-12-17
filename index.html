@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dead Drop QR — Offline Air-Gapped Encrypted QR Stream</title>
+  <meta name="description" content="Transfer passwords, SSH keys, .env snippets, and files across air-gapped devices using encrypted animated QR streams. Zero network, zero servers, zero CDNs.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Tactical Instrument Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="24" height="24" fill="none">
+            <rect x="2" y="2" width="9" height="9" stroke="currentColor" stroke-width="2"/>
+            <rect x="5" y="5" width="3" height="3" fill="currentColor"/>
+            <rect x="17" y="2" width="9" height="9" stroke="currentColor" stroke-width="2"/>
+            <rect x="20" y="5" width="3" height="3" fill="currentColor"/>
+            <rect x="2" y="17" width="9" height="9" stroke="currentColor" stroke-width="2"/>
+            <rect x="5" y="20" width="3" height="3" fill="currentColor"/>
+            <rect x="17" y="17" width="4" height="4" fill="#F59E0B"/>
+            <rect x="22" y="22" width="4" height="4" fill="currentColor"/>
+            <rect x="17" y="23" width="3" height="3" fill="currentColor"/>
+            <rect x="23" y="17" width="3" height="3" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>DEAD DROP <span class="accent-mint">QR</span></h1>
+          <p class="subtitle">OPTICAL AIR-GAPPED TRANSCEIVER · PROTOCOL DD1</p>
+        </div>
+      </div>
+
+      <nav class="mode-switch" role="tablist" aria-label="Operating Mode">
+        <button id="tabSend" class="mode-tab active" role="tab" aria-selected="true" aria-controls="panelSend">
+          <span class="dot"></span>TRANSMIT (SEND)
+        </button>
+        <button id="tabReceive" class="mode-tab" role="tab" aria-selected="false" aria-controls="panelReceive">
+          <span class="dot"></span>RECEIVE (SCAN)
+        </button>
+      </nav>
+
+      <div class="status-pills">
+        <span id="cryptoStatusPill" class="pill pill-mint" title="Web Crypto API Status">● CRYPTO READY</span>
+        <span class="pill pill-dim" title="Zero network calls made by this app">OFFLINE · 0 CDN</span>
+      </div>
+    </header>
+
+    <!-- Main Transceiver Body -->
+    <main class="workspace">
+      <!-- ==================== SEND MODE ==================== -->
+      <section id="panelSend" class="panel-grid" role="tabpanel" aria-labelledby="tabSend">
+        <!-- Left Controls Column -->
+        <div class="col-controls">
+          <!-- Payload Input Card -->
+          <div class="card">
+            <div class="card-head">
+              <h2>01 // PAYLOAD SOURCE</h2>
+              <div class="head-actions">
+                <button id="btnLoadSample" class="btn btn-ghost btn-xs" type="button">Load Sample .env</button>
+                <button id="btnClearSend" class="btn btn-ghost btn-xs" type="button">Clear</button>
+              </div>
+            </div>
+
+            <div id="dropZone" class="drop-zone">
+              <textarea
+                id="sendText"
+                class="code-input"
+                rows="6"
+                spellcheck="false"
+                placeholder="Paste a password, SSH key, .env snippet, JSON config — or drop any file (max 64 KB) here..."
+              ></textarea>
+
+              <div id="fileAttachment" class="file-chip hidden">
+                <div class="file-chip-info">
+                  <span class="badge-amber">FILE</span>
+                  <strong id="fileChipName">secret.key</strong>
+                  <span id="fileChipMeta" class="mono muted">0 B</span>
+                </div>
+                <button id="btnRemoveFile" class="btn btn-ghost btn-xs" type="button">Remove</button>
+              </div>
+
+              <div class="drop-footer">
+                <label class="file-trigger">
+                  <input id="fileInput" type="file" hidden>
+                  <span>+ Attach File (≤ 64 KB)</span>
+                </label>
+                <span id="payloadSizeReadout" class="mono muted">0 B / 65,536 B</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Encryption Card -->
+          <div class="card">
+            <div class="card-head">
+              <h2>02 // AES-256-GCM ENCRYPTION</h2>
+              <label class="toggle">
+                <input id="chkEncrypt" type="checkbox">
+                <span class="toggle-track"></span>
+                <span class="toggle-label">ENABLE</span>
+              </label>
+            </div>
+
+            <div id="encryptControls" class="encrypt-controls disabled">
+              <div class="input-row">
+                <input
+                  id="sendPassphrase"
+                  type="password"
+                  class="text-input mono"
+                  placeholder="Enter shared passphrase..."
+                  autocomplete="off"
+                  disabled
+                >
+                <button id="btnToggleSendPass" class="btn btn-ghost btn-sm" type="button" title="Show/Hide passphrase" disabled>Show</button>
+                <button id="btnGenPass" class="btn btn-amber btn-sm" type="button" title="Generate random Diceware-style passphrase" disabled>Generate</button>
+              </div>
+              <p class="hint mono">PBKDF2-SHA256 (100,000 iter) · 16B random salt · 12B IV · 128-bit GCM auth tag</p>
+            </div>
+          </div>
+
+          <!-- Stream Modulation Parameters -->
+          <div class="card">
+            <div class="card-head">
+              <h2>03 // STREAM MODULATION</h2>
+              <div class="segmented" id="modeSegmented" role="group" aria-label="Transmission Mode">
+                <button type="button" class="seg-btn active" data-mode="auto">Auto</button>
+                <button type="button" class="seg-btn" data-mode="static">Static</button>
+                <button type="button" class="seg-btn" data-mode="stream">Stream</button>
+              </div>
+            </div>
+
+            <div class="control-grid">
+              <div class="slider-group">
+                <div class="slider-label">
+                  <span>FRAME RATE</span>
+                  <span id="lblFps" class="mono accent-mint">5 FPS</span>
+                </div>
+                <input id="rngFps" type="range" min="1" max="12" step="1" value="5">
+              </div>
+
+              <div class="slider-group">
+                <div class="slider-label">
+                  <span>CHUNK SIZE</span>
+                  <span id="lblChunk" class="mono accent-mint">180 chars</span>
+                </div>
+                <input id="rngChunk" type="range" min="80" max="350" step="10" value="180">
+              </div>
+            </div>
+
+            <div class="ec-row">
+              <span class="field-label">ERROR CORRECTION</span>
+              <div class="segmented" id="ecSegmented" role="group" aria-label="Error Correction Level">
+                <button type="button" class="seg-btn" data-ec="L" title="7% recovery — highest density">L (7%)</button>
+                <button type="button" class="seg-btn active" data-ec="M" title="15% recovery — balanced">M (15%)</button>
+                <button type="button" class="seg-btn" data-ec="Q" title="25% recovery — robust">Q (25%)</button>
+                <button type="button" class="seg-btn" data-ec="H" title="30% recovery — maximum">H (30%)</button>
+              </div>
+            </div>
+
+            <label id="rawQrWrap" class="checkbox-row">
+              <input id="chkRawQr" type="checkbox">
+              <span>Raw Plaintext QR <span class="muted">(single unencrypted text scannable by any stock phone camera without DD1 headers)</span></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Right Optical Stage Column -->
+        <div class="col-stage">
+          <div class="card stage-card">
+            <div class="stage-head">
+              <div class="stage-badges">
+                <span id="stageModeBadge" class="badge-mint">STANDBY</span>
+                <span id="stageEncBadge" class="badge-dim">PLAINTEXT</span>
+              </div>
+              <span id="stageFrameCounter" class="mono frame-counter">FRAME 00 / 00</span>
+            </div>
+
+            <!-- High-contrast QR Stage -->
+            <div class="qr-bezel">
+              <div class="qr-stage-box">
+                <canvas id="qrCanvas" width="340" height="340" aria-label="Generated QR Code"></canvas>
+                <div id="qrEmptyState" class="qr-empty">
+                  <div class="qr-empty-icon">▣</div>
+                  <p>Enter text or drop a file to arm optical transmitter</p>
+                  <button id="btnEmptySample" class="btn btn-mint btn-sm" type="button">Try Sample Secret</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Playback Controls -->
+            <div id="transportBar" class="transport-bar disabled">
+              <div class="transport-buttons">
+                <button id="btnPrevFrame" class="btn btn-ghost btn-sm mono" type="button" title="Previous Frame">◀ PREV</button>
+                <button id="btnPlayPause" class="btn btn-mint btn-sm mono" type="button">⏸ PAUSE</button>
+                <button id="btnNextFrame" class="btn btn-ghost btn-sm mono" type="button" title="Next Frame">NEXT ▶</button>
+              </div>
+              <input id="frameScrubber" type="range" min="1" max="1" value="1" aria-label="Frame Scrubber">
+            </div>
+
+            <!-- Telemetry Strip -->
+            <div class="telemetry-grid">
+              <div class="tele-cell">
+                <span class="tele-key">QR VERSION</span>
+                <span id="teleVersion" class="tele-val mono">—</span>
+              </div>
+              <div class="tele-cell">
+                <span class="tele-key">TRANSFER ID</span>
+                <span id="teleId" class="tele-val mono">—</span>
+              </div>
+              <div class="tele-cell">
+                <span class="tele-key">LOOP TIME</span>
+                <span id="teleLoop" class="tele-val mono">—</span>
+              </div>
+              <div class="tele-cell">
+                <span class="tele-key">SHA-256</span>
+                <span id="teleSha" class="tele-val mono">—</span>
+              </div>
+            </div>
+
+            <!-- Action / Export Bar -->
+            <div class="stage-actions">
+              <button id="btnDownloadSvg" class="btn btn-ghost btn-sm" type="button" disabled>Download SVG</button>
+              <button id="btnDownloadPng" class="btn btn-ghost btn-sm" type="button" disabled>Download PNG</button>
+              <button id="btnCopyFrames" class="btn btn-ghost btn-sm" type="button" disabled>Copy Packet(s)</button>
+              <button id="btnSendToLoopback" class="btn btn-amber btn-sm" type="button" disabled>Loopback Test →</button>
+            </div>
+
+            <div id="sendErrorBanner" class="alert alert-error hidden" role="alert"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== RECEIVE MODE ==================== -->
+      <section id="panelReceive" class="panel-grid hidden" role="tabpanel" aria-labelledby="tabReceive">
+        <!-- Left Scanner & Ingest Column -->
+        <div class="col-controls">
+          <!-- Optical Camera Scanner Card -->
+          <div class="card">
+            <div class="card-head">
+              <h2>01 // OPTICAL SCANNER</h2>
+              <span id="scannerCapBadge" class="pill pill-dim">CHECKING...</span>
+            </div>
+
+            <div class="camera-viewport">
+              <video id="cameraVideo" playsinline muted></video>
+              <div class="scan-reticle" aria-hidden="true">
+                <span class="ret-tl"></span>
+                <span class="ret-tr"></span>
+                <span class="ret-bl"></span>
+                <span class="ret-br"></span>
+                <div id="scanLaser" class="scan-laser hidden"></div>
+              </div>
+              <div id="cameraPlaceholder" class="camera-placeholder">
+                <p class="mono">OPTICAL SENSOR IDLE</p>
+                <span class="muted">Use camera to scan animated QR streams, or test locally with Loopback.</span>
+              </div>
+            </div>
+
+            <div class="camera-actions">
+              <button id="btnStartCamera" class="btn btn-mint btn-sm" type="button">Start Camera</button>
+              <button id="btnStopCamera" class="btn btn-ghost btn-sm" type="button" disabled>Stop</button>
+              <button id="btnFlipCamera" class="btn btn-ghost btn-sm" type="button" disabled>Flip</button>
+              <button id="btnLoopbackTest" class="btn btn-amber btn-sm ml-auto" type="button">⚡ Simulate Loopback Test</button>
+            </div>
+            <div id="cameraNote" class="hint mono"></div>
+          </div>
+
+          <!-- Manual Frame Collector Card -->
+          <div class="card">
+            <div class="card-head">
+              <h2>02 // MANUAL FRAME COLLECTOR</h2>
+              <button id="btnResetReceive" class="btn btn-ghost btn-xs" type="button">Reset Session</button>
+            </div>
+            <textarea
+              id="manualFrameInput"
+              class="code-input"
+              rows="4"
+              spellcheck="false"
+              placeholder="Paste one or more DD1|... packet frames (one per line) or any raw QR string..."
+            ></textarea>
+            <div class="manual-actions">
+              <button id="btnIngestFrames" class="btn btn-mint btn-sm" type="button">Ingest Frame(s)</button>
+              <span id="ingestFeedback" class="mono muted">Waiting for frames...</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Reassembly & Decryption Column -->
+        <div class="col-stage">
+          <div class="card">
+            <div class="card-head">
+              <h2>03 // CHUNK MATRIX &amp; INTEGRITY</h2>
+              <span id="rxTransferMeta" class="mono muted">NO ACTIVE STREAM</span>
+            </div>
+
+            <div class="rx-progress-bar">
+              <div id="rxProgressFill" class="rx-progress-fill" style="width: 0%"></div>
+            </div>
+
+            <div id="chunkMatrix" class="chunk-matrix">
+              <div class="matrix-empty mono muted">Frames will populate here as they are captured (out-of-order supported).</div>
+            </div>
+
+            <div id="rxVerifyBadge" class="verify-banner hidden">
+              <span id="rxVerifyIcon" class="verify-icon">✓</span>
+              <div class="verify-text">
+                <strong id="rxVerifyTitle">SHA-256 VERIFIED</strong>
+                <span id="rxVerifyHash" class="mono muted">—</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Conditional Passphrase Decryptor -->
+          <div id="rxDecryptCard" class="card card-amber hidden">
+            <div class="card-head">
+              <h2>04 // AES-256-GCM DECRYPTION REQUIRED</h2>
+              <span class="badge-amber">LOCKED</span>
+            </div>
+            <div class="input-row">
+              <input
+                id="rxPassphrase"
+                type="password"
+                class="text-input mono"
+                placeholder="Enter sender's passphrase..."
+                autocomplete="off"
+              >
+              <button id="btnToggleRxPass" class="btn btn-ghost btn-sm" type="button">Show</button>
+              <button id="btnDecryptRx" class="btn btn-amber btn-sm" type="button">Decrypt</button>
+            </div>
+            <div id="rxDecryptError" class="alert alert-error hidden" role="alert"></div>
+          </div>
+
+          <!-- Recovered Payload Output -->
+          <div id="rxOutputCard" class="card hidden">
+            <div class="card-head">
+              <h2>RECOVERED PAYLOAD</h2>
+              <div class="head-actions">
+                <button id="btnCopyRecovered" class="btn btn-mint btn-xs" type="button">Copy</button>
+                <button id="btnDownloadRecovered" class="btn btn-ghost btn-xs" type="button">Download File</button>
+              </div>
+            </div>
+
+            <div id="rxFileBanner" class="file-chip hidden">
+              <div class="file-chip-info">
+                <span class="badge-mint">RECOVERED FILE</span>
+                <strong id="rxFileName">payload.bin</strong>
+                <span id="rxFileMeta" class="mono muted">0 B</span>
+              </div>
+            </div>
+
+            <pre id="rxTextOutput" class="recovered-pre"></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer mono">
+      <span>DEAD DROP QR v1.0 · 100% CLIENT-SIDE · NO NETWORK REQUESTS</span>
+      <span>FORMAT: <code>DD1|&lt;id&gt;|&lt;idx&gt;/&lt;tot&gt;|&lt;sha8&gt;|&lt;chunk&gt;</code></span>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="qr-engine.js"></script>
+  <script src="crypto.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
